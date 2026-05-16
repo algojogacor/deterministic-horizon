@@ -19,6 +19,10 @@ from deterministic_horizon.metrics import (
     compute_ssj,
     compute_sfe,
 )
+from deterministic_horizon.training.finetune import (
+    FinetuneConfig,
+    run_finetuning,
+)
 
 app = typer.Typer(
     name="deterministic-horizon",
@@ -255,10 +259,47 @@ def analyze(
 def train(
     config: Path = typer.Option("configs/finetune.yaml", help="Config file"),
     output_dir: Path = typer.Option("checkpoints/", help="Output directory"),
+    train_file: Optional[Path] = typer.Option(
+        None, help="Path to training data (overrides config)"
+    ),
+    val_file: Optional[Path] = typer.Option(
+        None, help="Path to validation data (overrides config)"
+    ),
 ) -> None:
     """Fine-tune a model on optimal-length traces (C5 condition)."""
-    console.print("[bold blue]Fine-tuning not yet implemented in CLI[/]")
-    console.print("Use the Python API: deterministic_horizon.training.finetune()")
+    console.print("[bold blue]Loading configuration...[/]")
+
+    try:
+        cfg = load_config(config)
+    except Exception as e:
+        console.print(f"[red]Failed to load config: {e}[/]")
+        raise typer.Exit(1)
+
+    # Build FinetuneConfig from loaded config
+    finetune_cfg = FinetuneConfig(
+        model_name=cfg.model.name or "meta-llama/Llama-3.3-8B-Instruct",
+        output_dir=str(output_dir),
+        seed=cfg.random_seed,
+    )
+
+    console.print(f"[bold blue]Starting fine-tuning with model: {finetune_cfg.model_name}[/]")
+    console.print(f"  Output dir: {finetune_cfg.output_dir}")
+    console.print(f"  Seed: {finetune_cfg.seed}")
+
+    try:
+        results = run_finetuning(
+            config=finetune_cfg,
+            train_file=train_file,
+            val_file=val_file,
+        )
+    except Exception as e:
+        console.print(f"[red]Fine-tuning failed: {e}[/]")
+        raise typer.Exit(1)
+
+    console.print(f"\n[green]✓ Fine-tuning complete[/]")
+    console.print(f"  Train loss: {results['metrics'].get('train_loss', 'N/A')}")
+    console.print(f"  Runtime: {results['metrics'].get('train_runtime', 'N/A')}")
+    console.print(f"  Model saved to: {results['output_dir']}")
 
 
 @app.command()
